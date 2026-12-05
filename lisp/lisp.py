@@ -9733,9 +9733,13 @@ def lisp_send_multicast_map_notify(lisp_sockets, site_eid, eid_list, xtr):
     eid_record.record_ttl = 1440
     eid_record.eid.copy_address(site_eid.eid)
     eid_record.group.copy_address(site_eid.group)
+    #
+    # Count must match the RLOC-records encoded below. RTRs are destinations
+    # of the Map-Notify, not RLOC-records in it.
+    #
     eid_record.rloc_count = 0
     for rloc_entry in site_eid.registered_rlocs:
-        if (rtrs_exist ^ rloc_entry.is_rtr()): continue
+        if (rtrs_exist and rloc_entry.is_rtr()): continue
         eid_record.rloc_count += 1
     #endfor
     packet = eid_record.encode()
@@ -10656,7 +10660,7 @@ def lisp_process_unicast_map_notify(lisp_sockets, packet, source):
     for i in range(map_notify.record_count):
         eid_record = lisp_eid_record()
         eid_records = eid_record.decode(eid_records)
-        if (packet == None): return
+        if (eid_records == None): return
         eid_record.print_record("  ", False)
         eid_str = eid_record.print_eid_tuple()
         rloc_count = eid_record.rloc_count
@@ -10738,6 +10742,7 @@ def lisp_process_unicast_map_notify(lisp_sockets, packet, source):
         for j in range(rloc_count):
             rloc_record = lisp_rloc_record()
             eid_records = rloc_record.decode(eid_records, None)
+            if (eid_records == None): return
             rloc_record.print_record("    ")
 
             #
@@ -10814,7 +10819,7 @@ def lisp_process_multicast_map_notify(packet, source):
     for i in range(map_notify.record_count):
         eid_record = lisp_eid_record()
         eid_records = eid_record.decode(eid_records)
-        if (packet == None): return
+        if (eid_records == None): return
         eid_record.print_record("  ", False)
 
         #
@@ -10868,6 +10873,7 @@ def lisp_process_multicast_map_notify(packet, source):
         for j in range(eid_record.rloc_count):
             rloc_record = lisp_rloc_record()
             eid_records = rloc_record.decode(eid_records, None)
+            if (eid_records == None): return
             rloc_record.print_record("    ")
             if (eid_record.group.is_null()): continue
             if (rloc_record.rle == None): continue

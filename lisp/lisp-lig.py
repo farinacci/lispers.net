@@ -294,7 +294,7 @@ if (argc <= 1):
     #endwhile
     while (count == ""):
         count = input("Enter map-request tries (1-5): ")
-        if (count < 1 and count > 5): count = ""
+        if (int(count) < 1 and int(count) > 5): count = ""
     #endwhile
     source_eid = input("Enter optional source EID: ")
 else:
