@@ -14,6 +14,7 @@ struct LispersNetApp: App {
     @StateObject private var engine: LispEngine
     @StateObject private var hosts = HostsFile()
     @StateObject private var tunnel = TunnelManager()
+    @StateObject private var router = TabRouter()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -32,6 +33,7 @@ struct LispersNetApp: App {
                 .environmentObject(engine.ligService)
                 .environmentObject(engine.ltrService)
                 .environmentObject(tunnel)
+                .environmentObject(router)
                 .onChange(of: scenePhase) { _, phase in
                     // iOS reclaims our sockets while suspended; tear the network down
                     // before that happens and rebuild it on return. Re-sending on the

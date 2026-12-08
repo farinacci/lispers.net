@@ -14,6 +14,7 @@ struct LTRView: View {
     @EnvironmentObject var engine: LispEngine
     @EnvironmentObject var hosts: HostsFile
     @EnvironmentObject var ltr: LTRService
+    @EnvironmentObject var router: TabRouter
     @State private var eid = ""
     @State private var twoTraces = false        // one trace out each interface (forwarding-chosen RTR)
     @State private var fullMatrix = false        // every RTR × every interface
@@ -46,24 +47,58 @@ struct LTRView: View {
                     lookupSection
                     outputSection
                 }
+                .duoPillInset()               // Duo: rows clear the floating tab pill
                 .listRowSeparatorTint(.lispSeparator)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: ltr.output.count) { _, count in
                     guard count > 0 else { return }
                     withAnimation { proxy.scrollTo(Self.outputAnchor, anchor: .top) }
                 }
-                .navigationTitle("LTR")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if !ltr.output.isEmpty { Button("Clear") { ltr.clear() } }
+                    // Centered title — plain navigationTitle renders large + left here.
+                    ToolbarItem(placement: .principal) { Text("LTR").font(.headline) }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if !ltr.output.isEmpty {
+                            Button { shareImage = makeShareImage(); showShare = true } label: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            Button("Clear") { ltr.clear() }
+                        }
                     }
                 }
                 .sheet(isPresented: $showShare) {
                     if let img = shareImage { ShareSheet(items: [img]) }
                 }
+                .tabNavToolbar(router)
+                // Duo: draw our own top bar (iOS floats native nav-bar items into the lane).
+                .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if Device.isDuo { duoHeader }
+                }
             }
         }
+    }
+
+    // Duo custom top bar — centered title, action buttons flanking on the right.
+    private var duoHeader: some View {
+        ZStack {
+            Text("LTR").font(.headline)
+            HStack {
+                Spacer()
+                if !ltr.output.isEmpty {
+                    Button { shareImage = makeShareImage(); showShare = true } label: {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 18))
+                    }
+                    Button("Clear") { ltr.clear() }
+                }
+            }
+        }
+        .tint(.lispGreen)
+        .padding(.leading, 20)
+        .padding(.trailing, 24)
+        .padding(.top, 22).padding(.bottom, 10)
+        .background(Color(.systemGroupedBackground))
     }
 
     private var lookupSection: some View {
@@ -148,13 +183,6 @@ struct LTRView: View {
         } header: {
             Text("Output")
                 .frame(maxWidth: .infinity, alignment: .center)
-                .overlay(alignment: .trailing) {
-                    if !ltr.output.isEmpty {
-                        Button { shareImage = makeShareImage(); showShare = true } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                }
         }
     }
 

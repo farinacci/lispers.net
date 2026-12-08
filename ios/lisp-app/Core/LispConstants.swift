@@ -11,7 +11,7 @@ import Foundation
 // so both the app and the LispTunnel extension can stamp it into their log banners;
 // ContentView.version is an alias for the app UI.
 enum AppInfo {
-    static let version = "0.22"
+    static let version = "0.22-46"
 }
 
 enum LISP {
@@ -81,6 +81,7 @@ enum LISP {
     // LCAF types
     static let lcafAFIList: UInt8 = 1           // LISP_LCAF_AFI_LIST_TYPE
     static let lcafInstanceID: UInt8 = 2
+    static let lcafGeo: UInt8 = 5               // LISP_LCAF_GEO_COORD_TYPE
     static let lcafNAT: UInt8 = 7               // LISP_LCAF_NAT_TYPE
     static let lcafMcastInfo: UInt8 = 9         // LISP_LCAF_MCAST_INFO_TYPE (S,G)
     static let lcafRLE: UInt8 = 13              // LISP_LCAF_RLE_TYPE (replication list)

@@ -13,6 +13,7 @@ struct LigView: View {
     @EnvironmentObject var engine: LispEngine
     @EnvironmentObject var hosts: HostsFile
     @EnvironmentObject var lig: LigService
+    @EnvironmentObject var router: TabRouter
     @State private var eid = ""
     @State private var count = 1
     @State private var pubsub = false
@@ -42,6 +43,7 @@ struct LigView: View {
                     lookupSection
                     outputSection
                 }
+                .duoPillInset()               // Duo: rows clear the floating tab pill
                 .listRowSeparatorTint(.lispSeparator)
                 .scrollDismissesKeyboard(.interactively)
                 // On a fresh lig, jump the screen to the output so the rloc-set is
@@ -50,18 +52,51 @@ struct LigView: View {
                     guard count > 0 else { return }
                     withAnimation { proxy.scrollTo(Self.outputAnchor, anchor: .top) }
                 }
-                .navigationTitle("LIG")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if !lig.output.isEmpty { Button("Clear") { lig.output = [] } }
+                    // Centered title — plain navigationTitle renders large + left here.
+                    ToolbarItem(placement: .principal) { Text("LIG").font(.headline) }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if !lig.output.isEmpty {
+                            Button { shareImage = makeShareImage(); showShare = true } label: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            Button("Clear") { lig.output = [] }
+                        }
                     }
                 }
                 .sheet(isPresented: $showShare) {
                     if let img = shareImage { ShareSheet(items: [img]) }
                 }
+                .tabNavToolbar(router)
+                // Duo: draw our own top bar (iOS floats native nav-bar items into the lane).
+                .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if Device.isDuo { duoHeader }
+                }
             }
         }
+    }
+
+    // Duo custom top bar — centered title, action buttons flanking on the right.
+    private var duoHeader: some View {
+        ZStack {
+            Text("LIG").font(.headline)
+            HStack {
+                Spacer()
+                if !lig.output.isEmpty {
+                    Button { shareImage = makeShareImage(); showShare = true } label: {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 18))
+                    }
+                    Button("Clear") { lig.output = [] }
+                }
+            }
+        }
+        .tint(.lispGreen)
+        .padding(.leading, 20)
+        .padding(.trailing, 24)
+        .padding(.top, 22).padding(.bottom, 10)
+        .background(Color(.systemGroupedBackground))
     }
 
     private var lookupSection: some View {
@@ -76,22 +111,19 @@ struct LigView: View {
                 Button {
                     keyboardUp = false
                     let input = eid.trimmingCharacters(in: .whitespaces)
-                    // An explicit EID — "[iid]…", a 'distinguished-name', or a literal address
-                    // — is ligged as typed so the instance-id and name survive. Anything else
-                    // is treated as a hostname and resolved via lisp-hosts / DNS.
-                    if input.hasPrefix("[") || input.contains("'")
-                        || LispAddress(string: input) != nil {
-                        lig.lookup(eidString: input, count: count,
-                                   pubsub: pubsub, noInfo: noInfo, debug: debug)
-                    } else {
-                        hosts.resolveTarget(input) { addr in
-                            guard let addr = addr else {
-                                lig.output = [LigLine(content: .error("Cannot resolve \(input)"))]
-                                return
-                            }
-                            lig.lookup(eidString: addr.addressString, count: count,
-                                       pubsub: pubsub, noInfo: noInfo, debug: debug)
+                    // Resolve everything through lisp-hosts: a hostname ("mum"), an
+                    // "[iid]hostname" ("[10]mum"), a 'distinguished-name', a literal
+                    // address, or a DNS name all funnel through the same path. We pass
+                    // the resolved EID as prefixString ("[iid]addr/len") so the
+                    // instance-id — from the hosts entry or an explicit [iid] prefix —
+                    // survives into the lig lookup instead of defaulting to [0].
+                    hosts.resolveTarget(input) { addr in
+                        guard let addr = addr else {
+                            lig.output = [LigLine(content: .error("Cannot resolve \(input)"))]
+                            return
                         }
+                        lig.lookup(eidString: addr.prefixString, count: count,
+                                   pubsub: pubsub, noInfo: noInfo, debug: debug)
                     }
                 } label: {
                     if lig.inFlight { ProgressView() } else { Text("lig it").bold() }
@@ -145,13 +177,6 @@ struct LigView: View {
         } header: {
             Text("Output")
                 .frame(maxWidth: .infinity, alignment: .center)
-                .overlay(alignment: .trailing) {
-                    if !lig.output.isEmpty {
-                        Button { shareImage = makeShareImage(); showShare = true } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                }
         }
     }
 
@@ -237,6 +262,10 @@ struct LigView: View {
                   + Text(m.rloc).font(mono).foregroundColor(.lispRed)
             if let n = m.name { t = t + Text(" \(n)").font(mono).foregroundColor(.lispBlue) }
             return t
+        case .geo(let g):
+            // geo coordinates under the RLOC (lisp-lig.py:223): "        geo: <coords>"
+            return Text("        geo: ").font(mono)
+                 + Text(g).font(mono).foregroundColor(.lispBlue)
         }
     }
 }

@@ -16,59 +16,93 @@ extension Color {
     static let lispSeparator = Color.gray.opacity(0.55)
 }
 
-// Tracks whether the software keyboard is on screen so the tab bar can hide
-// while typing (it otherwise overlaps the keyboard / its accessory).
-final class KeyboardObserver: ObservableObject {
-    @Published var isVisible = false
-    init() {
-        let nc = NotificationCenter.default
-        // Derive visibility from the keyboard's END FRAME rather than pairing
-        // willShow/willHide events: interactive dismissal (scrollDismissesKeyboard)
-        // and rapid focus changes — as happens after a lig — can drop a "hide",
-        // which left isVisible stuck true and the tab bar permanently hidden.
-        nc.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification,
-                       object: nil, queue: .main) { [weak self] note in
-            // Ignore frame changes posted while we're not the active app: iOS emits
-            // spurious keyboard-frame notifications during the background/foreground
-            // transition that would otherwise latch isVisible=true and leave the tab
-            // bar hidden after returning from the lock screen.
-            guard UIApplication.shared.applicationState == .active else { return }
-            guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey]
-                                as? NSValue)?.cgRectValue else { return }
-            let screenH = UIScreen.main.bounds.height
-            self?.isVisible = end.minY < screenH - 1      // keyboard on screen
-        }
-        // Belt-and-suspenders: an explicit hide always clears the flag.
-        nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil,
-                       queue: .main) { [weak self] _ in self?.isVisible = false }
-        // Returning to foreground with the keyboard down must always restore the tab
-        // bar — clear any stale "visible" a dropped hide or transition artifact left.
-        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
-                       queue: .main) { [weak self] _ in self?.isVisible = false }
-    }
-}
-
 struct ContentView: View {
     @EnvironmentObject var engine: LispEngine
     @EnvironmentObject var config: LispConfig
     @EnvironmentObject var tunnel: TunnelManager
     @EnvironmentObject var ping: PingService
-    @StateObject private var keyboard = KeyboardObserver()
-    @Environment(\.verticalSizeClass) private var vSizeClass
-    @State private var selectedTab = Tab.mapCache
-
-    private enum Tab: Hashable { case mapCache, logs, ping, lig, ltr, xtr }
+    @EnvironmentObject var router: TabRouter
 
     // App version string — canonical value lives in Core (AppInfo.version, bump there).
     static let version = AppInfo.version
 
     var body: some View {
+        GeometryReader { geo in
+            Group {
+            if Device.isDuo {
+                // Duo tab pill placement, driven by whether the camera/status cluster carves out a
+                // SIDE lane (safe-area inset on the left or right edge):
+                //  • SIDE LANE present (both landscapes, AND outer portrait where the cluster sits in
+                //    a top-right strip) — the pill lives IN that lane, following the camera to
+                //    whichever edge it's on, so it never covers content. Like Mail on the Duo.
+                //  • NO side lane (unfolded inner portrait: cluster is on TOP) — nowhere to tuck it,
+                //    so the pill FLOATS on the right edge OVERLAPPING the content, vertically
+                //    centered, like Mail's compose button.
+                let leadLane = geo.safeAreaInsets.leading
+                let trailLane = geo.safeAreaInsets.trailing
+                let notchOnLeading = leadLane > trailLane
+                let laneWidth = max(leadLane, trailLane)
+                let hasSideLane = laneWidth > 40
+                let pillAlignment: Alignment = hasSideLane ? (notchOnLeading ? .leading : .trailing)
+                                                           : .top
+                contentStack
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .overlay(alignment: pillAlignment) {
+                        if hasSideLane {
+                            verticalTabBar()
+                                .frame(width: laneWidth)                               // center across the lane
+                                .frame(maxHeight: .infinity)                           // center down the lane
+                                // Sit inside the lane, nudged ~5pt toward content so the pill lines
+                                // up directly under the camera/wifi cluster (which sits a touch
+                                // inward of the lane's geometric center).
+                                .offset(x: notchOnLeading ? -(laneWidth - 5) : (laneWidth - 5))
+                        } else {
+                            // No side lane (unfolded portrait): lay the pill out HORIZONTALLY and
+                            // lift it up so its center lines up with the time/wifi, in the top
+                            // whitespace.
+                            horizontalTabBar()
+                                .offset(y: -geo.safeAreaInsets.top + 24)
+                        }
+                    }
+            } else {
+                // Other iPhones: the pill FLOATS as a right-edge overlay, content keeps full width.
+                contentStack
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                    .overlay(alignment: .topTrailing) {
+                        verticalTabBar()
+                            .padding(.top, duoTabPillTop(geo))
+                            .padding(.trailing, 6)
+                    }
+            }
+            }
+            // Opened via the lispxtr:// scheme (the PING / gaapchat "Open" button) — land
+            // on the xTR tab so the user sees the xTR status straight away.
+            .onOpenURL { url in
+                if url.scheme == "lispxtr" { router.selected = .xtr }
+            }
+            // The tabs are an opacity-toggled ZStack (all always in the hierarchy), so
+            // PingView's onAppear/onDisappear never fire on a tab switch. Drive the ping's
+            // tab-leave grace (keep pinging 10s so the map-cache/Logs counters can be
+            // watched, then stop) off the actual tab selection instead.
+            .onChange(of: router.selected) { old, new in
+                if new == .ping { ping.cancelGrace() }
+                else if old == .ping { ping.keepAliveBriefly(10) }
+            }
+        }
+    }
+
+    // The content column: the six tab views plus the version footer.
+    private var contentStack: some View {
         VStack(spacing: 0) {
             tabs
             Text("LISP xTR app version \(Self.version)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .padding(.top, 2)
+                // Duo: give the footer breathing room above so the version line looks
+                // vertically centered in the strip below the content card.
+                .padding(.top, Device.isDuo ? 18 : 2)
                 .padding(.bottom, 34)
                 .frame(maxWidth: .infinity)
                 // Form/List screens (Ping, LIG, xTR) bleed their grouped-gray
@@ -76,66 +110,30 @@ struct ContentView: View {
                 // version line on the same clean surface as Map-Cache and Logs.
                 .background(Color(.systemBackground))
         }
-        .ignoresSafeArea(.container, edges: .bottom)
-        // Opened via the lispxtr:// scheme (the PING / gaapchat "Open" button) — land
-        // on the xTR tab so the user sees the xTR status straight away.
-        .onOpenURL { url in
-            if url.scheme == "lispxtr" { selectedTab = .xtr }
-        }
-        // The tabs are an opacity-toggled ZStack (all always in the hierarchy), so PingView's
-        // onAppear/onDisappear never fire on a tab switch. Drive the ping's tab-leave grace
-        // (keep pinging 10s so the map-cache/Logs counters can be watched, then stop) off the
-        // actual tab selection instead.
-        .onChange(of: selectedTab) { old, new in
-            if new == .ping { ping.cancelGrace() }
-            else if old == .ping { ping.keepAliveBriefly(10) }
-        }
-    }
-
-    // Hide the tab bar while the keyboard is up (so it doesn't float over the
-    // input) and in landscape (compact height) to free vertical space; it
-    // reappears in portrait. The modifier must sit on each tab's content.
-    private var tabBarVisibility: Visibility {
-        (keyboard.isVisible || vSizeClass == .compact) ? .hidden : .visible
     }
 
     // The six tab views, kept alive in a ZStack (only the selected one visible) so tab
     // state survives switching — a custom bar is used instead of the system tab bar,
-    // which caps at 5 items on iPhone and collapses the rest into a "More" tab.
+    // which caps at 5 items on iPhone and collapses the rest into a "More" tab. The bar
+    // FLOATS on the right edge (an overlay, not a reserved column) so the content keeps
+    // the full screen width — a reserved column made wide log/lig lines wrap/truncate —
+    // and it stays visible in both portrait and landscape.
     private var tabs: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                MapCacheView().opacity(selectedTab == .mapCache ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .mapCache)
-                LogsView().opacity(selectedTab == .logs ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .logs)
-                PingView().opacity(selectedTab == .ping ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .ping)
-                LigView().opacity(selectedTab == .lig ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .lig)
-                LTRView().opacity(selectedTab == .ltr ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .ltr)
-                ConfigView().opacity(selectedTab == .xtr ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .xtr)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if tabBarVisibility == .visible {
-                HStack(spacing: 0) {
-                    tabButton(.mapCache, "Map-Cache", "tablecells")
-                    tabButton(.logs, "Logs", "doc.plaintext")
-                    tabButton(.ping, "Ping", "dot.radiowaves.left.and.right")
-                    tabButton(.lig, "LIG", "magnifyingglass")
-                    tabButton(.ltr, "LTR", "point.3.filled.connected.trianglepath.dotted")
-                    tabButton(.xtr, "xTR", "gearshape")
-                }
-                .padding(.vertical, 8).padding(.horizontal, 6)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color(.separator).opacity(0.5), lineWidth: 0.5))
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .padding(.bottom, 12)              // raise the pill above the version line
-            }
+        ZStack {
+            MapCacheView().opacity(router.selected == .mapCache ? 1 : 0)
+                .allowsHitTesting(router.selected == .mapCache)
+            LogsView().opacity(router.selected == .logs ? 1 : 0)
+                .allowsHitTesting(router.selected == .logs)
+            PingView().opacity(router.selected == .ping ? 1 : 0)
+                .allowsHitTesting(router.selected == .ping)
+            LigView().opacity(router.selected == .lig ? 1 : 0)
+                .allowsHitTesting(router.selected == .lig)
+            LTRView().opacity(router.selected == .ltr ? 1 : 0)
+                .allowsHitTesting(router.selected == .ltr)
+            ConfigView().opacity(router.selected == .xtr ? 1 : 0)
+                .allowsHitTesting(router.selected == .xtr)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             // Resume a persisted-enabled xTR on launch. Who runs it (app vs the
             // always-on extension) depends on the Overlay App VPN switch.
@@ -143,18 +141,88 @@ struct ContentView: View {
         }
     }
 
-    // One custom tab-bar item — narrow enough that all six fit without a "More" tab.
-    private func tabButton(_ tab: Tab, _ title: String, _ icon: String) -> some View {
-        Button { selectedTab = tab } label: {
-            VStack(spacing: 2) {
-                Image(systemName: icon).font(.system(size: 17))
-                Text(title).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
+    // Top offset for the tab pill. On the Duo the status cluster overlays content and isn't
+    // reflected in the safe-area insets, so a fixed clearance keeps the pill below it + below
+    // the native action pill — larger for the tall portrait layout, smaller for the short
+    // landscape layout, so the pill stays pinned up near the top in BOTH orientations.
+    private func duoTabPillTop(_ geo: GeometryProxy) -> CGFloat {
+        guard Device.isDuo else { return max(geo.safeAreaInsets.top, 160) + 150 }
+        let landscape = geo.size.width > geo.size.height
+        return landscape ? (geo.safeAreaInsets.top + 95)
+                         : (max(geo.safeAreaInsets.top, 160) + 150)
+    }
+
+    // The tab pill: the six tabs as a COMPACT labeled white pill on the right edge, sized to
+    // its contents (like the native Hosts/Share action pill) — small icons over small labels,
+    // so the six stack into a short pill rather than a tall rail.
+    private func verticalTabBar() -> some View {
+        VStack(spacing: 16) {
+            tabButton(.mapCache, "tablecells", "Map-Cache")
+            tabButton(.logs, "doc.plaintext", "Logs")
+            tabButton(.ping, "dot.radiowaves.left.and.right", "Ping")
+            tabButton(.lig, "magnifyingglass", "LIG")
+            tabButton(.ltr, "point.3.filled.connected.trianglepath.dotted", "LTR")
+            tabButton(.xtr, "gearshape", "xTR")
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        // Soft gray fill (a touch darker than the white content) so the pill reads as a
+        // distinct control and the tab icons/labels stand out.
+        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))
+    }
+
+    // HORIZONTAL variant of the tab pill — the six tabs laid out in a row. Used only on the Duo's
+    // unfolded portrait, where there's no side lane and plenty of top whitespace: the pill rides
+    // up level with the time/wifi.
+    private func horizontalTabBar() -> some View {
+        HStack(spacing: 18) {
+            tabButton(.mapCache, "tablecells", "Map-Cache")
+            tabButton(.logs, "doc.plaintext", "Logs")
+            tabButton(.ping, "dot.radiowaves.left.and.right", "Ping")
+            tabButton(.lig, "magnifyingglass", "LIG")
+            tabButton(.ltr, "point.3.filled.connected.trianglepath.dotted", "LTR")
+            tabButton(.xtr, "gearshape", "xTR")
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))
+    }
+
+    // One tab button inside the pill: small icon over its name; selected tab is tinted green.
+    private func tabButton(_ tab: AppTab, _ icon: String, _ label: String) -> some View {
+        Button { router.selected = tab } label: {
+            VStack(spacing: 1) {
+                Image(systemName: icon).font(.system(size: 14))
+                Text(label).font(.system(size: 8, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
-            .frame(maxWidth: .infinity)
-            .foregroundStyle(selectedTab == tab ? Color.lispGreen : Color.primary.opacity(0.7))
+            .frame(width: 40, height: 32)
+            .foregroundStyle(router.selected == tab ? Color.lispGreen : Color.primary.opacity(0.85))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    // Width of the lane the floating Duo tab pill occupies: pill body (50pt frame + 6pt
+    // horizontal padding each side = 62) + 6pt trailing gap + a little breathing room.
+    static var duoPillLane: CGFloat { 74 }
+
+    // On the Duo, reserve a trailing lane the width of the floating tab pill as a SAFE-AREA
+    // inset on a List/Form/ScrollView, so its rows/controls clear the pill while the view's
+    // own background still bleeds full-width to the screen's right edge. No-op on other devices.
+    // Must be applied to the scrollable INSIDE each tab's NavigationStack (a NavigationStack
+    // re-establishes its own safe area, so an inset applied above it never reaches the rows).
+    @ViewBuilder func duoPillInset() -> some View {
+        // No-op for now: the tab pill lives in the far-right status/toolbar LANE (below the
+        // native action buttons), not over the content, so the content needs no extra inset —
+        // the system safe area already keeps it clear of that lane.
+        self
     }
 }
 

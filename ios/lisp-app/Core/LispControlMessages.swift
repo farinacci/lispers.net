@@ -134,6 +134,7 @@ struct LispRLOCRecord {
     var jsonString: String?             // telemetry rides here (LCAF JSON)
     var rlocName: String?               // e.g. "RTR" or "<xtr>@tp-<port>"
     var rle: [RLENode] = []             // non-empty = locator is an RLE (type 13)
+    var geo: String?                    // geo-coordinate LCAF (type 5), pre-formatted
 
     // Replication-List-Entry LCAF (type 13, lisp.py:5777). The RLOC-record's
     // locator is the replication list: per node [rsvd:2][rsvd:1][level:1][AFI:2]
@@ -295,6 +296,38 @@ struct LispRLOCRecord {
         return w.data
     }
 
+    // Geo-Coordinate LCAF (type 5; lisp.py lisp_geo.decode_geo / print_geo). Body is
+    // BBHBBHBBHIHHH: flags, rsvd, uncertainty, lat°, lat-hi, lat-ms, lon°, lon-hi,
+    // lon-ms, altitude, radius, rsvd, trailing-AFI. flags: 0x40 lat is North, 0x20
+    // lon is East, 0x10 altitude present, 0x02 radius is in metres (else *1000).
+    // Returns the lisp-lig print form
+    // "<lat>-<min>-<sec>-<N|S>-<lon>-<min>-<sec>-<E|W>[-<alt>][/<radius>]".
+    static func decodeGeo(_ r: inout ByteReader, len: Int) -> String? {
+        let end = r.offset + len
+        guard let flags = r.u8(), let _ = r.u8(), let _ = r.u16(),
+              let lat = r.u8(), let latHi = r.u8(), let latMs = r.u16(),
+              let lon = r.u8(), let lonHi = r.u8(), let lonMs = r.u16(),
+              let alt = r.u32(), let radiusRaw = r.u16() else {
+            if r.offset < end { r.skip(end - r.offset) }
+            return nil
+        }
+        if r.offset < end { r.skip(end - r.offset) }   // trailing rsvd + AFI/padding
+
+        let latTot = Int((UInt32(latHi) << 16) | UInt32(latMs)) / 1000
+        var latitude = Int(lat); if flags & 0x40 != 0 { latitude = -latitude }
+        let lonTot = Int((UInt32(lonHi) << 16) | UInt32(lonMs)) / 1000
+        var longitude = Int(lon); if flags & 0x20 != 0 { longitude = -longitude }
+
+        let ns = latitude < 0 ? "N" : "S"      // lisp.py: negative latitude = North
+        let ew = longitude < 0 ? "E" : "W"     // lisp.py: negative longitude = East
+        var s = "\(abs(latitude))-\(latTot / 60)-\(latTot % 60)-\(ns)-" +
+                "\(abs(longitude))-\(lonTot / 60)-\(lonTot % 60)-\(ew)"
+        if flags & 0x10 != 0 { s += "-\(Int(alt))" }    // altitude present (even if 0)
+        let radius = (flags & 0x02 != 0) ? Int(radiusRaw) : Int(radiusRaw) * 1000
+        if radius != 0 { s += "/\(radius)" }
+        return s
+    }
+
     static func decode(_ r: inout ByteReader) -> LispRLOCRecord? {
         var rec = LispRLOCRecord()
         guard let p = r.u8(), let wt = r.u8(), let mp = r.u8(), let mw = r.u8(),
@@ -330,6 +363,8 @@ struct LispRLOCRecord {
                         if t2 == LISP.lcafJSON, let jsonLen = r.u16(),
                            let jb = r.bytes(Int(jsonLen)) {
                             rec.jsonString = String(data: jb, encoding: .utf8)
+                        } else if t2 == LISP.lcafGeo {
+                            rec.geo = Self.decodeGeo(&r, len: Int(l2))
                         } else if t2 == LISP.lcafRLE {
                             let rend = r.offset + Int(l2)
                             while r.offset + 6 <= rend {
@@ -370,6 +405,8 @@ struct LispRLOCRecord {
                     rec.rle.append(node)
                 }
                 if r.offset < end { r.skip(end - r.offset) }
+            } else if type == LISP.lcafGeo {
+                rec.geo = Self.decodeGeo(&r, len: Int(lcafLen))
             } else {
                 r.skip(Int(lcafLen))    // unhandled LCAF type
             }

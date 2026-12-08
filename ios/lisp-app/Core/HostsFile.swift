@@ -104,12 +104,30 @@ final class HostsFile: ObservableObject {
     // address, then a DNS name. DNS can block, so the result is delivered async on
     // the main thread (the hosts/literal cases still return synchronously-fast).
     func resolveTarget(_ input: String, completion: @escaping (LispAddress?) -> Void) {
-        let s = input.trimmingCharacters(in: .whitespaces)
-        if let eid = lookup(s) { completion(eid); return }
-        if let eid = LispAddress(string: s) { completion(eid); return }
+        var s = input.trimmingCharacters(in: .whitespaces)
+
+        // Optional "[<iid>]" prefix. When present it OVERRIDES whatever IID the
+        // matched hosts entry (or DNS/literal) carries, so "[2]mum" forces IID 2.
+        // When absent, the IID is whatever the hosts entry specifies (e.g. a line
+        // "mum [10]240.11.0.1" resolves to IID 10) and otherwise defaults to 0.
+        var explicitIID: UInt32? = nil
+        if s.hasPrefix("["), let close = s.firstIndex(of: "]"),
+           let parsed = UInt32(s[s.index(after: s.startIndex)..<close]) {
+            explicitIID = parsed
+            s = String(s[s.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        }
+
+        func finish(_ addr: LispAddress?) {
+            guard var a = addr else { completion(nil); return }
+            if let iid = explicitIID { a.instanceID = iid }
+            completion(a)
+        }
+
+        if let eid = lookup(s) { finish(eid); return }
+        if let eid = LispAddress(string: s) { finish(eid); return }
         DispatchQueue.global().async {
             let eid = DNS.resolve(s)
-            DispatchQueue.main.async { completion(eid) }
+            DispatchQueue.main.async { finish(eid) }
         }
     }
 }

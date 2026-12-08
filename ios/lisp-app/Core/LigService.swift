@@ -31,6 +31,8 @@ struct LigLine: Identifiable {
                   addrIsRLE: Bool = false)
         // one replication-list member per line: "        rle: <ip>(<name>)"
         case rle(member: RLEMember)
+        // geo-coordinate line under an RLOC: "        geo: <lat>-..-<N|S>-<lon>-..-<E|W>"
+        case geo(String)
     }
 }
 
@@ -50,6 +52,8 @@ extension LigLine {
             return "  RLOC: " + addr + before + (name ?? "") + after
         case .rle(let m):
             return "    rle: " + m.rloc + (m.name.map { " \($0)" } ?? "")
+        case .geo(let g):
+            return "        geo: " + g
         }
     }
 }
@@ -340,6 +344,9 @@ final class LigService: ObservableObject {
                 if name != nil { before += ", rloc-name: " }
                 append(.init(content: .rloc(addr: addr, beforeName: before,
                              name: name, afterName: rtr ? ", RTR" : "", addrIsRLE: isRLE)))
+                if let geo = rl.geo {
+                    append(.init(content: .geo(geo)))
+                }
                 if isRLE {
                     for m in rl.rle {
                         append(.init(content: .rle(member: RLEMember(

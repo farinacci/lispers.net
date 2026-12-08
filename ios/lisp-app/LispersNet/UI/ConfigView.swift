@@ -13,6 +13,7 @@ struct ConfigView: View {
     @EnvironmentObject var config: LispConfig
     @EnvironmentObject var engine: LispEngine
     @EnvironmentObject var tunnel: TunnelManager
+    @EnvironmentObject var router: TabRouter
     @FocusState private var keyboardUp: Bool
     @State private var editingPrefixes = false
     // Share the whole xTR configuration: as one image (even the off-screen part)
@@ -26,7 +27,11 @@ struct ConfigView: View {
     @State private var groupField = ""
 
     private func centeredTitle(_ s: String) -> some View {
-        Text(s).frame(maxWidth: .infinity, alignment: .center)
+        Text(s)
+            .lineLimit(1)                    // keep every section header on ONE line
+            .minimumScaleFactor(0.6)         // shrink long ones (e.g. "LISP-Decent Lookup
+                                             // Prefix Configuration") to fit instead of wrapping
+            .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private static func keyWindow() -> UIWindow? {
@@ -250,6 +255,32 @@ struct ConfigView: View {
 
     private var groupTrimmed: String { groupField.trimmingCharacters(in: .whitespaces) }
     private var groupIsValid: Bool { LispAddress(string: groupTrimmed)?.isMulticast == true }
+
+    // Duo custom top bar: Hostnames (left) · title (centre) · Share (right). Drawn by us because
+    // iOS floats native nav-bar items into the right lane on the Duo. Trailing padding keeps the
+    // Share button clear of the status/wifi cluster that lives in that lane.
+    private var duoHeader: some View {
+        ZStack {
+            Text("lispers.net xTR").font(.headline)
+            HStack {
+                Button { editingHosts = true } label: {
+                    Image(systemName: "list.bullet.rectangle").font(.system(size: 18))
+                }
+                .padding(.leading, 16)   // clear the curved screen corner (esp. unfolded landscape)
+                Spacer()
+                Button {
+                    let imgs = Self.captureTiles()
+                    guard !imgs.isEmpty else { return }
+                    shareURL = nil; shareImage = nil; shareImages = imgs; showShare = true
+                } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 18)) }
+            }
+        }
+        .tint(.lispGreen)
+        .padding(.leading, 20)
+        .padding(.trailing, 24)
+        .padding(.top, 22).padding(.bottom, 10)
+        .background(Color(.systemGroupedBackground))
+    }
 
     var body: some View {
         NavigationStack {
@@ -504,21 +535,28 @@ struct ConfigView: View {
                     centeredTitle("Configuring EIDs & the Mapping System")
                 }
             }
+            .duoPillInset()                                  // Duo: rows clear the floating tab pill
             .listRowSeparatorTint(.lispSeparator)
             .contentMargins(.top, -4, for: .scrollContent)   // tighten title↔first-section gap
             .scrollDismissesKeyboard(.interactively)
             .background(TapToDismissKeyboard())              // tap anywhere (but a field) commits
-            .navigationTitle("lispers.net xTR")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // Action buttons flank the centered title at the TOP: Hostnames on the left,
+                // Share on the right. This keeps the right-edge lane free so the tab pill can
+                // center vertically in it.
                 ToolbarItem(placement: .topBarLeading) {
                     Button { editingHosts = true } label: {
                         Label("Hostnames", systemImage: "list.bullet.rectangle")
                     }
                 }
+                // Centered title — plain navigationTitle renders large + left here.
+                ToolbarItem(placement: .principal) {
+                    Text("lispers.net xTR").font(.headline)
+                }
+                // Share the page as TWO screenshots — top half + bottom half — so the whole
+                // config comes across without the fragile full-page stitch.
                 ToolbarItem(placement: .topBarTrailing) {
-                    // Share the page as TWO screenshots — top half + bottom half — so the whole
-                    // config comes across without the fragile full-page stitch.
                     Button {
                         let imgs = Self.captureTiles()
                         guard !imgs.isEmpty else { return }
@@ -532,6 +570,14 @@ struct ConfigView: View {
                 else if let img = shareImage { ShareSheet(items: [img]) }
             }
             .sheet(isPresented: $editingHosts) { HostsEditor() }
+            .tabNavToolbar(router)
+            // Duo: iOS floats native nav-bar buttons into the right-edge lane (where they collide
+            // with the centered tab pill), so draw our OWN top bar — Hostnames left, title centre,
+            // Share right — and hide the native nav bar. Other iPhones keep the native nav bar.
+            .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if Device.isDuo { duoHeader }
+            }
         }
     }
 

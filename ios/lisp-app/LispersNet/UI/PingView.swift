@@ -14,6 +14,7 @@ struct PingView: View {
     @EnvironmentObject var config: LispConfig
     @EnvironmentObject var hosts: HostsFile
     @EnvironmentObject var ping: PingService
+    @EnvironmentObject var router: TabRouter
     @State private var customEID = ""
     @FocusState private var eidFocused: Bool
     @State private var showAllResults = false
@@ -184,14 +185,28 @@ struct PingView: View {
                     resultsSection
                 }
             }
+            .duoPillInset()                   // Duo: rows clear the floating tab pill
             .listRowSeparatorTint(.lispSeparator)
             // Pull the first section up tight under the nav bar (past the List's
             // default top content inset) so the timer/toggle pill sits right below
             // "Ping". Negative margin closes the remaining gap.
             .contentMargins(.top, -50, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Ping")
             .navigationBarTitleDisplayMode(.inline)
+            // Centered title — plain navigationTitle renders large + left for this view.
+            .toolbar { ToolbarItem(placement: .principal) { Text("Ping").font(.headline) } }
+            .tabNavToolbar(router)
+            // Duo: draw our own top bar (iOS floats native nav-bar items into the lane).
+            .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if Device.isDuo {
+                    Text("Ping").font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 22).padding(.bottom, 10)
+                        .background(Color(.systemGroupedBackground))
+                }
+            }
             // Switching tabs keeps the ping running 10s longer so the map-cache
             // counters (and Logs) can be watched climbing; returning cancels that.
             .onAppear { ping.cancelGrace() }

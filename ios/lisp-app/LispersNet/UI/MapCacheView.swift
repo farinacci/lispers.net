@@ -10,6 +10,7 @@ import SwiftUI
 
 struct MapCacheView: View {
     @EnvironmentObject var engine: LispEngine
+    @EnvironmentObject var router: TabRouter
     @State private var fontScale: CGFloat = 1.0
     @GestureState private var pinch: CGFloat = 1.0
     // Pinch-to-zoom by scaling the monospaced font size, so the ScrollView
@@ -56,10 +57,32 @@ struct MapCacheView: View {
                     .padding()
                 }
             }
+            .duoPillInset()                       // Duo: content clears the floating tab pill
             .simultaneousGesture(magnify)
-            .navigationTitle("Map-Cache")
             .navigationBarTitleDisplayMode(.inline)
+            // A principal toolbar item forces a centered title; plain navigationTitle
+            // renders large + left-aligned for this raw-ScrollView view.
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Map-Cache").font(.headline)
+                }
+            }
+            .tabNavToolbar(router)
+            // Duo: draw our own top bar (iOS floats native nav-bar items into the right lane).
+            .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if Device.isDuo { duoHeader }
+            }
         }
+    }
+
+    // Duo custom top bar — centered title (this tab has no action buttons).
+    private var duoHeader: some View {
+        Text("Map-Cache").font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 22).padding(.bottom, 10)
+            .background(Color(.systemGroupedBackground))
     }
 
     private func entryCard(_ e: LispMapCacheEntry) -> some View {

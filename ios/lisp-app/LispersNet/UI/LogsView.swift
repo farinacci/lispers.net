@@ -10,6 +10,7 @@ import SwiftUI
 
 struct LogsView: View {
     @ObservedObject var log = LispLog.shared
+    @EnvironmentObject var router: TabRouter
     @State private var component: LogComponent = .core
     @State private var fontScale: CGFloat = 1.0
     // While true, the view sticks to the newest line and shows messages live as
@@ -128,9 +129,12 @@ struct LogsView: View {
                             if searching { searchFocused = false }
                         })
                 }
-                .navigationTitle("Logs")
+                .duoPillInset()                   // Duo: content clears the floating tab pill
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    // Centered title — plain navigationTitle renders large + left for
+                    // this raw-ScrollView view.
+                    ToolbarItem(placement: .principal) { Text("Logs").font(.headline) }
                     // Normal: up = top, down = bottom (bar-tipped arrows). Search:
                     // chevrons that step through matches. Magnifier toggles search.
                     ToolbarItem(placement: .topBarLeading) {
@@ -199,8 +203,73 @@ struct LogsView: View {
                 .sheet(isPresented: $showHTMLShare) {
                     if let u = htmlShareURL { ShareSheet(items: [u]) }
                 }
+                .tabNavToolbar(router)
+                // Duo: draw our own top bar (iOS floats native nav-bar items into the lane).
+                .toolbar(Device.isDuo ? .hidden : .automatic, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if Device.isDuo { duoHeader(proxy) }
+                }
             }
         }
+    }
+
+    // Duo custom top bar — centered title, nav arrows/search on the left, share+clear
+    // on the right (iOS floats native nav-bar items into the camera lane, so draw our own).
+    private func duoHeader(_ proxy: ScrollViewProxy) -> some View {
+        ZStack {
+            Text("Logs").font(.headline)
+            HStack(spacing: 2) {
+                Button {
+                    if searching { gotoMatch(matchIdx - 1, proxy) }
+                    else { follow = false; withAnimation { proxy.scrollTo(0, anchor: .top) } }
+                } label: {
+                    Image(systemName: searching ? "chevron.up" : "arrow.up.to.line")
+                        .font(.caption2).frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .tint(.primary)
+                Button {
+                    if searching { gotoMatch(matchIdx + 1, proxy) }
+                    else {
+                        follow = true
+                        let n = visibleLines.count
+                        if n > 0 { withAnimation { proxy.scrollTo(n - 1, anchor: .bottom) } }
+                    }
+                } label: {
+                    Image(systemName: searching ? "chevron.down" : "arrow.down.to.line")
+                        .font(.caption2).frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .tint(.primary)
+                Button {
+                    searching.toggle()
+                    if searching {
+                        searchSnapshot = log.lines[component] ?? []
+                        follow = false; searchFocused = true
+                    } else { searchText = ""; filterOnly = false }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption2).frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .tint(searching ? .lispGreen : .primary)
+                Spacer()
+                Menu {
+                    ShareLink("Plain text (.log)",
+                              item: LispLog.logsDirectory.appendingPathComponent(component.filename))
+                    Button {
+                        htmlShareURL = Self.htmlFile(for: component)
+                        showHTMLShare = true
+                    } label: { Label("Colored (.html)", systemImage: "paintpalette") }
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                Button("Clear") { log.clear(component) }
+                    .padding(.leading, 16)   // breathing room between Share and Clear
+            }
+        }
+        .tint(.lispGreen)
+        .padding(.leading, 12)
+        .padding(.trailing, 16)
+        .padding(.top, 16).padding(.bottom, 4)
+        .background(Color(.systemGroupedBackground))
     }
 
     // Search bar shown under the picker while searching. Typing re-anchors to the
