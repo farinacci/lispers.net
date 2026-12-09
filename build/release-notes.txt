@@ -2,7 +2,7 @@
                   lispers.net Linux Release Version 0.646
                   ---------------------------------------
 
-o Release date:
+o Release date: Wed Dec  9 14:59:07 PST 2026
 
 o This release built with Python 2.7.18 on macOS 26.5 and Python 3.12.13 on Ubuntu 24.
 
@@ -20,10 +20,10 @@ o Have lisp-sc display geo-coordinates in orange with geo-place description.
     
 -------------------------------------------------------------------------------
 
-                  lispers.net IOS Release xTR Version 0.23
+                  lispers.net iOS Release xTR Version 0.23
                   ----------------------------------------
 
-o Release date:
+o Release date: Wed Dec  9 14:58:08 PST 2026
 
 o Make the LISP xTR app run in a iPhone Duo format. The tab displays will be on the right
   side of the screen per Apple's standard design but to get a consistent look across all
@@ -35,7 +35,7 @@ o Have host file creation accept brackets to allow specifing an EID.
 
 o Have lig print out geo-coordinates if they exist in the RLOC-set.
 
-o When geo-coordinates appear in lig output, print the location name.    
+o When geo-coordinates appear in lig output, print the place name in orange.l
 
 o Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC 10040
   for the iOS implementation. Support liberal receive of either GEO LCAF but
