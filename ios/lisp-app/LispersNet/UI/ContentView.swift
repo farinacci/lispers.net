@@ -45,23 +45,67 @@ struct ContentView: View {
                 let hasSideLane = laneWidth > 40
                 let pillAlignment: Alignment = hasSideLane ? (notchOnLeading ? .leading : .trailing)
                                                            : .top
+                // Which END of the lane the camera/status cluster occupies. Safe-area insets are
+                // IDENTICAL for the two landscape rotations, so insets alone can't tell camera-top
+                // from camera-bottom; screen SIZE distinguishes the small OUTER display (<=678pt
+                // long edge) from the unfolded inner screen (~951pt). The camera is at the BOTTOM
+                // of the lane only on the OUTER screen in LANDSCAPE with a trailing lane (the
+                // physical top-right corner rotates to bottom-right there). Outer PORTRAIT keeps a
+                // trailing lane too but with the camera at the TOP — hence the isLandscape guard.
+                let isLandscape = geo.size.width > geo.size.height
+                let fullLongEdge = max(geo.size.width + leadLane + trailLane,
+                                       geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+                let isOuterScreen = fullLongEdge < 800
+                let cameraAtBottom = isOuterScreen && isLandscape && !notchOnLeading
+                // Clearance from the camera END of the lane. On this device the cluster stacks the
+                // Dynamic Island, any Live Activity, the location arrow, time and signal into a tall
+                // block (~200pt) whose height is NOT exposed via safe-area insets, so the pill can't
+                // be centered and still clear it. Reserve a big fixed gap on the camera side (capped
+                // so it always fits the short outer-landscape lane) and center the pill in whatever
+                // remains — which pushes it toward the far end when the lane is short.
+                // The version footer sits at the BOTTOM of the content column, so always keep the
+                // pill clear of that strip too. When the camera is at the bottom its (larger)
+                // reserve already covers the footer; otherwise reserve the footer height at the
+                // bottom and the camera gap at the top.
+                let footerReserve: CGFloat = 80
+                let laneHeight = geo.size.height + geo.safeAreaInsets.bottom
+                // Folded (outer) PORTRAIT stacks the Dynamic Island + Live Activity + status into a
+                // taller block than any other side-lane state, so the pill needs extra top clearance
+                // there to get the same comfortable gap the (approved) unfolded screens already have.
+                // Every other state keeps the 225 reserve the unfolded screens use — unchanged.
+                let foldedPortrait = isOuterScreen && !isLandscape
+                let desiredReserve: CGFloat = foldedPortrait ? 285 : 225
+                // Symmetric reserves: the CAMERA end gets camReserve (capped so the pill always fits),
+                // the FAR end gets footerReserve. This way the pill sits the same distance from its
+                // camera whether the camera is at the top or the bottom of the lane.
+                let camReserve: CGFloat = min(desiredReserve, max(16, laneHeight - 292 - footerReserve))
                 contentStack
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: .bottom)
                     .overlay(alignment: pillAlignment) {
                         if hasSideLane {
-                            verticalTabBar()
-                                .frame(width: laneWidth)                               // center across the lane
-                                .frame(maxHeight: .infinity)                           // center down the lane
-                                // Sit inside the lane, nudged ~5pt toward content so the pill lines
-                                // up directly under the camera/wifi cluster (which sits a touch
-                                // inward of the lane's geometric center).
-                                .offset(x: notchOnLeading ? -(laneWidth - 5) : (laneWidth - 5))
+                            // Flexible spacers center the pill in the lane; the spacer on the
+                            // CAMERA end holds camReserve so the pill clears the camera cluster,
+                            // dropping (camera at top) or lifting (camera at bottom) only as much
+                            // as needed when the lane is too short to true-center.
+                            VStack(spacing: 0) {
+                                Spacer(minLength: cameraAtBottom ? footerReserve : camReserve)
+                                verticalTabBar()
+                                Spacer(minLength: cameraAtBottom ? camReserve : footerReserve)
+                            }
+                            .frame(width: laneWidth)
+                            .frame(maxHeight: .infinity)
+                            // Nudge ~5pt toward content so the pill lines up under the camera/wifi.
+                            .offset(x: notchOnLeading ? -(laneWidth - 5) : (laneWidth - 5))
                         } else {
-                            // No side lane (unfolded portrait): lay the pill out HORIZONTALLY and
-                            // lift it up so its center lines up with the time/wifi, in the top
-                            // whitespace.
+                            // No side lane (unfolded inner portrait): the Dynamic Island, any Live
+                            // Activity, and the location/time/wifi indicators fill the CENTER-RIGHT
+                            // of the top row, so a centered pill runs under them and hides the last
+                            // tab (xTR). Lay the pill out HORIZONTALLY and tuck it into the empty
+                            // TOP-LEFT instead, level with the status row.
                             horizontalTabBar()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 28)
                                 .offset(y: -geo.safeAreaInsets.top + 24)
                         }
                     }
