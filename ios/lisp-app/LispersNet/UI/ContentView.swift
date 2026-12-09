@@ -66,15 +66,18 @@ struct ContentView: View {
                         }
                     }
             } else {
-                // Other iPhones: the pill FLOATS as a right-edge overlay, content keeps full width.
-                contentStack
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(.container, edges: [.bottom, .trailing])
-                    .overlay(alignment: .topTrailing) {
-                        verticalTabBar()
-                            .padding(.top, duoTabPillTop(geo))
-                            .padding(.trailing, 6)
-                    }
+                // Other iPhones: a horizontal pill BAR pinned at the bottom, in BOTH portrait
+                // and landscape (like a tab bar). Content keeps the full width above it; the
+                // VStack stays within the safe area so the pill clears the home indicator.
+                VStack(spacing: 0) {
+                    tabs
+                    versionFooter
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
+                    horizontalTabBar()
+                        .padding(.bottom, 6)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             }
             // Opened via the lispxtr:// scheme (the PING / gaapchat "Open" button) — land
@@ -97,19 +100,25 @@ struct ContentView: View {
     private var contentStack: some View {
         VStack(spacing: 0) {
             tabs
-            Text("LISP xTR app version \(Self.version)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            versionFooter
                 // Duo: give the footer breathing room above so the version line looks
                 // vertically centered in the strip below the content card.
                 .padding(.top, Device.isDuo ? 18 : 2)
                 .padding(.bottom, 34)
-                .frame(maxWidth: .infinity)
-                // Form/List screens (Ping, LIG, xTR) bleed their grouped-gray
-                // background into the bottom safe area; an opaque strip keeps the
-                // version line on the same clean surface as Map-Cache and Logs.
-                .background(Color(.systemBackground))
         }
+    }
+
+    // The version caption shown under the content. Shared by the Duo layout (in contentStack)
+    // and the other-iPhone layout (above the bottom pill bar).
+    private var versionFooter: some View {
+        Text("LISP xTR app version \(Self.version)")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            // Form/List screens (Ping, LIG, xTR) bleed their grouped-gray
+            // background into the bottom safe area; an opaque strip keeps the
+            // version line on the same clean surface as Map-Cache and Logs.
+            .background(Color(.systemBackground))
     }
 
     // The six tab views, kept alive in a ZStack (only the selected one visible) so tab
@@ -139,17 +148,6 @@ struct ContentView: View {
             // always-on extension) depends on the Overlay App VPN switch.
             XTRCoordinator.reconcile(engine: engine, config: config, tunnel: tunnel)
         }
-    }
-
-    // Top offset for the tab pill. On the Duo the status cluster overlays content and isn't
-    // reflected in the safe-area insets, so a fixed clearance keeps the pill below it + below
-    // the native action pill — larger for the tall portrait layout, smaller for the short
-    // landscape layout, so the pill stays pinned up near the top in BOTH orientations.
-    private func duoTabPillTop(_ geo: GeometryProxy) -> CGFloat {
-        guard Device.isDuo else { return max(geo.safeAreaInsets.top, 160) + 150 }
-        let landscape = geo.size.width > geo.size.height
-        return landscape ? (geo.safeAreaInsets.top + 95)
-                         : (max(geo.safeAreaInsets.top, 160) + 150)
     }
 
     // The tab pill: the six tabs as a COMPACT labeled white pill on the right edge, sized to

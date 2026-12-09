@@ -11,12 +11,13 @@
 
 import Foundation
 import Combine
+import CoreLocation
 
 struct RLEMember { let rloc: String; let name: String? }
 
 struct LigLine: Identifiable {
     let id = UUID()
-    let content: Content
+    var content: Content
     enum Content {
         case plain(String)                                  // black text
         case error(String)                                  // red text
@@ -31,8 +32,9 @@ struct LigLine: Identifiable {
                   addrIsRLE: Bool = false)
         // one replication-list member per line: "        rle: <ip>(<name>)"
         case rle(member: RLEMember)
-        // geo-coordinate line under an RLOC: "        geo: <lat>-..-<N|S>-<lon>-..-<E|W>"
-        case geo(String)
+        // geo-coordinate line under an RLOC: "        geo: <lat>-..-<N|S>-<lon>-..-<E|W>".
+        // `place` is the reverse-geocoded location (filled in async), shown in parens.
+        case geo(coords: String, place: String?)
     }
 }
 
@@ -52,8 +54,8 @@ extension LigLine {
             return "  RLOC: " + addr + before + (name ?? "") + after
         case .rle(let m):
             return "    rle: " + m.rloc + (m.name.map { " \($0)" } ?? "")
-        case .geo(let g):
-            return "        geo: " + g
+        case .geo(let coords, let place):
+            return "        geo: " + coords + (place.map { " (\($0))" } ?? "")
         }
     }
 }
@@ -345,7 +347,7 @@ final class LigService: ObservableObject {
                 append(.init(content: .rloc(addr: addr, beforeName: before,
                              name: name, afterName: rtr ? ", RTR" : "", addrIsRLE: isRLE)))
                 if let geo = rl.geo {
-                    append(.init(content: .geo(geo)))
+                    appendGeo(geo)
                 }
                 if isRLE {
                     for m in rl.rle {
@@ -390,7 +392,69 @@ final class LigService: ObservableObject {
         DispatchQueue.main.async { self.inFlight = false }
     }
     private func append(_ l: LigLine) { DispatchQueue.main.async { self.output.append(l) } }
+
+    // Append a geo line, then reverse-geocode the coordinates in the background and,
+    // when a place name comes back, patch that same line (matched by id) to show it
+    // in parens: "geo: 51-55-25-N-4-25-56-E (Rotterdam, Netherlands)".
+    private func appendGeo(_ coords: String) {
+        let line = LigLine(content: .geo(coords: coords, place: nil))
+        let id = line.id
+        append(line)
+        GeoLookup.resolve(coords) { [weak self] place in
+            guard let self = self, let place = place else { return }
+            DispatchQueue.main.async {
+                if let i = self.output.firstIndex(where: { $0.id == id }) {
+                    self.output[i].content = .geo(coords: coords, place: place)
+                }
+            }
+        }
+    }
     private func set(_ ls: [LigLine]) {
         DispatchQueue.main.async { self.output = ls; self.inFlight = false }
+    }
+}
+
+// Reverse-geocode a lisp.py geo-coordinate string to a human place name. Uses Apple's
+// CLGeocoder (no API key, and reverse geocoding needs no location permission). Results
+// are cached per coord string so repeated ligs don't re-hit the geocoder (which rate-limits).
+enum GeoLookup {
+    private static var cache: [String: String] = [:]
+    private static let lock = NSLock()
+
+    // Parse "<latDeg>-<min>-<sec>-<N|S>-<lonDeg>-<min>-<sec>-<E|W>[-<alt>][/<radius>]"
+    // (lisp_geo.print_geo format) into standard signed decimal degrees. lisp.py's sign
+    // convention: N/E are stored as the negative hemisphere, but print_geo already emits
+    // the human N/S/E/W letters, so here N=+lat, S=-lat, E=+lon, W=-lon.
+    static func parse(_ coords: String) -> CLLocationCoordinate2D? {
+        let body = coords.split(separator: "/").first.map(String.init) ?? coords
+        let p = body.split(separator: "-").map(String.init)
+        guard p.count >= 8,
+              let latDeg = Double(p[0]), let latMin = Double(p[1]), let latSec = Double(p[2]),
+              let lonDeg = Double(p[4]), let lonMin = Double(p[5]), let lonSec = Double(p[6])
+        else { return nil }
+        var lat = latDeg + (latMin * 60 + latSec) / 3600
+        if p[3].uppercased() == "S" { lat = -lat }
+        var lon = lonDeg + (lonMin * 60 + lonSec) / 3600
+        if p[7].uppercased() == "W" { lon = -lon }
+        guard (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    static func resolve(_ coords: String, completion: @escaping (String?) -> Void) {
+        lock.lock(); let hit = cache[coords]; lock.unlock()
+        if let hit = hit { completion(hit); return }
+        guard let c = parse(coords) else { completion(nil); return }
+        let loc = CLLocation(latitude: c.latitude, longitude: c.longitude)
+        CLGeocoder().reverseGeocodeLocation(loc) { placemarks, _ in
+            guard let pm = placemarks?.first else { completion(nil); return }
+            // Prefer locality/area/country; fall back to a named feature or ocean.
+            let named = [pm.locality, pm.administrativeArea, pm.country].compactMap { $0 }
+            let place = named.isEmpty ? (pm.name ?? pm.ocean ?? pm.inlandWater)
+                                      : named.joined(separator: ", ")
+            if let place = place {
+                Self.lock.lock(); Self.cache[coords] = place; Self.lock.unlock()
+            }
+            completion(place)
+        }
     }
 }

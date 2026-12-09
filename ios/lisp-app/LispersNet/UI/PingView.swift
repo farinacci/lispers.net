@@ -456,7 +456,11 @@ struct HostsEditor: View {
                                 .foregroundStyle(Color.lispBlue)          // hostname blue
                             TextField("eid", text: $e.address)
                                 .font(.body.monospaced())
-                                .keyboardType(.decimalPad)
+                                // numbersAndPunctuation (not decimalPad) so the EID can carry an
+                                // "[<iid>]" instance-ID prefix — decimalPad has no bracket keys.
+                                .keyboardType(.numbersAndPunctuation)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
                                 .foregroundStyle(Color.lispGreen)         // EID green
                         }
                         .contextMenu {                                    // long-press to copy
@@ -491,11 +495,19 @@ struct HostsEditor: View {
                             .autocorrectionDisabled()
                         TextField("eid address", text: $newAddress)
                             .font(.body.monospaced())
-                            .keyboardType(.decimalPad)
+                            // numbersAndPunctuation (not decimalPad) so a new EID can carry an
+                            // "[<iid>]" instance-ID prefix — decimalPad has no bracket keys.
+                            .keyboardType(.numbersAndPunctuation)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         Button("Add") {
+                            // LispAddress parses an optional "[<iid>]" prefix, so a bracketed
+                            // EID like "[1]240.10.0.1" validates and is stored verbatim.
                             guard !newName.isEmpty,
-                                  LispAddress(string: newAddress) != nil else { return }
-                            working.append(HostEntry(name: newName, address: newAddress))
+                                  LispAddress(string: newAddress.trimmingCharacters(in: .whitespaces)) != nil
+                            else { return }
+                            working.append(HostEntry(name: newName,
+                                                     address: newAddress.trimmingCharacters(in: .whitespaces)))
                             newName = ""; newAddress = ""
                         }
                     }

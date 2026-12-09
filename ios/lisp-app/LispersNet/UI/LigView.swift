@@ -45,6 +45,10 @@ struct LigView: View {
                 }
                 .duoPillInset()               // Duo: rows clear the floating tab pill
                 .listRowSeparatorTint(.lispSeparator)
+                // Pinch-to-zoom works anywhere on the screen (not just over the output),
+                // like the Map-Cache tab. simultaneousGesture so taps on the form controls
+                // still work; it only claims the two-finger pinch.
+                .simultaneousGesture(magnify)
                 .scrollDismissesKeyboard(.interactively)
                 // On a fresh lig, jump the screen to the output so the rloc-set is
                 // visible without scrolling past the lookup/params sections.
@@ -172,7 +176,6 @@ struct LigView: View {
                     }
                 }
                 .id(Self.outputAnchor)              // scroll target for auto-jump
-                .simultaneousGesture(magnify)
             }
         } header: {
             Text("Output")
@@ -262,10 +265,15 @@ struct LigView: View {
                   + Text(m.rloc).font(mono).foregroundColor(.lispRed)
             if let n = m.name { t = t + Text(" \(n)").font(mono).foregroundColor(.lispBlue) }
             return t
-        case .geo(let g):
-            // geo coordinates under the RLOC (lisp-lig.py:223): "        geo: <coords>"
-            return Text("        geo: ").font(mono)
-                 + Text(g).font(mono).foregroundColor(.lispBlue)
+        case .geo(let coords, let place):
+            // geo coordinates under the RLOC (lisp-lig.py:223): "        geo: <coords>",
+            // with the reverse-geocoded location in parens once it resolves.
+            var t = Text("        geo: ").font(mono)
+                  + Text(coords).font(mono).foregroundColor(.lispBlue)
+            if let place = place {
+                t = t + Text(" (\(place))").font(mono).foregroundColor(.secondary)
+            }
+            return t
         }
     }
 }

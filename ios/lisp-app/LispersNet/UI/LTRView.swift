@@ -49,6 +49,10 @@ struct LTRView: View {
                 }
                 .duoPillInset()               // Duo: rows clear the floating tab pill
                 .listRowSeparatorTint(.lispSeparator)
+                // Pinch-to-zoom works anywhere on the screen (not just over the output),
+                // like the Map-Cache tab. simultaneousGesture so taps on the form controls
+                // still work; it only claims the two-finger pinch.
+                .simultaneousGesture(magnify)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: ltr.output.count) { _, count in
                     guard count > 0 else { return }
@@ -178,7 +182,6 @@ struct LTRView: View {
                     ForEach(ltr.output) { rowView($0) }
                 }
                 .id(Self.outputAnchor)
-                .simultaneousGesture(magnify)
             }
         } header: {
             Text("Output")
