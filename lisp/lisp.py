@@ -17880,6 +17880,14 @@ def lisp_process_api_database_mapping():
             entry["group-prefix"] = db.group.print_prefix()
         #endif
 
+        #
+        # If the EID-prefix is itself a geo-prefix, return its geo-coordinates.
+        #
+        if (db.eid.afi == LISP_AFI_GEO_COORD and
+            hasattr(db.eid.address, "print_geo")):
+            entry["geo"] = db.eid.address.print_geo()
+        #endif
+
         rlocs = []
         for r in db.rloc_set:
             rloc = {}
@@ -17888,6 +17896,18 @@ def lisp_process_api_database_mapping():
             #endif
             if (r.rloc_name != None): rloc["rloc-name"] = r.rloc_name
             if (r.interface != None): rloc["interface"] = r.interface
+            #
+            # Geo on a configured database-mapping is stored by NAME in
+            # rloc.geo_name and resolved from lisp_geo_list (same as the
+            # Map-Register encode path); only learned rlocs carry rloc.geo
+            # directly. Return the resolved geo-coordinates either way.
+            #
+            geo = r.geo
+            if (geo == None and r.geo_name != None and
+                r.geo_name in lisp_geo_list):
+                geo = lisp_geo_list[r.geo_name]
+            #endif
+            if (geo): rloc["geo"] = geo.print_geo()
             tr = r.translated_rloc
             if (tr.is_null() == False):
                 rloc["translated-rloc"] = tr.print_address_no_iid()

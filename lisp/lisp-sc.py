@@ -52,6 +52,12 @@ def blue(string):
     return("\033[94m" + string + "\033[0m")
 #enddef
 
+def orange(string):
+    # 256-color orange (xterm 208); geo-location is a warm cousin of the red
+    # RLOC it sits under. Swap 208 -> 214 (gold) or 166 (burnt) to taste.
+    return("\033[38;5;208m" + string + "\033[0m")
+#enddef
+
 def unblue(string):
     s = string.replace("\033[94m", "")
     s = s.replace("\033[0m", "")
@@ -95,6 +101,96 @@ def color_rles(rles):
     #endfor
     rle = rle[0:-1]
     return(rle)
+#enddef
+
+#
+# Reverse-geocode a lisp_geo.print_geo() string to a human place name, like the
+# iOS lig does with CLGeocoder. This is done HERE in the client (lisp-sc), not
+# in the API provider. Uses geopy's Nominatim (OpenStreetMap); no API key and
+# no personal data is sent (a generic User-Agent is used). Results are cached
+# per coord string, lookups are throttled to Nominatim's 1 req/sec policy, and
+# everything degrades gracefully (returns None) if geopy or the network is not
+# available.
+#
+geo_cache = {}
+geo_coder = None
+geo_coder_tried = False
+geo_disabled = False
+geo_last_lookup = 0
+
+def geo_to_decimal(coords):
+    #
+    # Parse "<deg>-<min>-<sec>-<N|S>-<deg>-<min>-<sec>-<E|W>[-<alt>][/<radius>]"
+    # into signed decimal degrees (N=+lat, S=-lat, E=+lon, W=-lon).
+    #
+    body = coords.split("/")[0]
+    p = body.split("-")
+    if (len(p) < 8): return(None)
+    try:
+        lat = int(p[0]) + (int(p[1]) * 60 + int(p[2])) / 3600.0
+        if (p[3].upper() == "S"): lat = -lat
+        lon = int(p[4]) + (int(p[5]) * 60 + int(p[6])) / 3600.0
+        if (p[7].upper() == "W"): lon = -lon
+    except:
+        return(None)
+    #endtry
+    if (lat < -90 or lat > 90 or lon < -180 or lon > 180): return(None)
+    return((lat, lon))
+#enddef
+
+def geo_get_coder():
+    global geo_coder, geo_coder_tried
+    if (geo_coder_tried): return(geo_coder)
+    geo_coder_tried = True
+    try:
+        from geopy.geocoders import Nominatim
+        geo_coder = Nominatim(user_agent="lispers.net-lisp-sc")
+    except:
+        geo_coder = None
+    #endtry
+    return(geo_coder)
+#enddef
+
+def geo_place(coords):
+    global geo_disabled, geo_last_lookup
+    if (geo_disabled): return(None)
+    if (coords in geo_cache): return(geo_cache[coords])
+
+    latlon = geo_to_decimal(coords)
+    if (latlon == None): return(None)
+
+    coder = geo_get_coder()
+    if (coder == None):
+        geo_disabled = True
+        return(None)
+    #endif
+
+    #
+    # Respect Nominatim's 1 request/second usage policy.
+    #
+    import time
+    wait = 1.0 - (time.time() - geo_last_lookup)
+    if (wait > 0): time.sleep(wait)
+
+    try:
+        loc = coder.reverse(latlon, language="en", zoom=10, timeout=8)
+    except:
+        geo_disabled = True
+        return(None)
+    #endtry
+    geo_last_lookup = time.time()
+
+    place = None
+    if (loc):
+        a = loc.raw.get("address", {})
+        locality = a.get("city") or a.get("town") or a.get("village") or \
+            a.get("hamlet")
+        parts = [x for x in [locality, a.get("state"), a.get("country")] if x]
+        place = ", ".join(parts) if parts else (a.get("county") or loc.address)
+    #endif
+
+    geo_cache[coords] = place
+    return(place)
 #enddef
 
 #------------------------------------------------------------------------------
@@ -274,6 +370,15 @@ for site in sites:
             rloc_line = "    {}, uptime {}, {}{}".format(rloc, r["uptime"], p,
                 rn)
             print(rloc_line)
+            if ("geo" in r):
+                # Align "geo:" under the RLOC's IP address ("    RLOC: " = 10
+                # columns), matching the iOS lig / lisp-lig.py layout. Append the
+                # reverse-geocoded place name in parens when it resolves.
+                geo_str = orange(r["geo"])
+                place = geo_place(r["geo"])
+                if (place): geo_str += " ({})".format(place)
+                print("          geo: {}".format(geo_str))
+            #endif
         #endfor
         print()
     #endfor
