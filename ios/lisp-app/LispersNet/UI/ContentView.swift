@@ -12,6 +12,8 @@ extension Color {
     static let lispDarkGreen = Color(red: 0.0, green: 0.35, blue: 0.0)
     static let lispRed = Color(red: 0.78, green: 0.12, blue: 0.12)
     static let lispBlue = Color(red: 0.20, green: 0.40, blue: 0.95)
+    // Geo-coordinates (matches lisp-sc's xterm-208 orange, #ff8700).
+    static let lispOrange = Color(red: 1.0, green: 0.529, blue: 0.0)
     // Slightly darker than the default row separator (but not heavy).
     static let lispSeparator = Color.gray.opacity(0.55)
 }

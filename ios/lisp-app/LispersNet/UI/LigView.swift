@@ -246,11 +246,11 @@ struct LigView: View {
                  + Text(prefix).font(mono).foregroundColor(.lispGreen)
                  + Text(rest).font(mono)
         case .mapReply(let from, let rtt):
-            // from-RLOC red, rtt value orange + bold (between "rtt" and "secs").
+            // from-RLOC red, rtt value black + bold (between "rtt" and "secs").
             return Text("Received map-reply from ").font(mono)
                  + Text(from).font(mono).foregroundColor(.lispRed)
                  + Text(" with rtt ").font(mono)
-                 + Text(rtt).font(mono).fontWeight(.heavy).foregroundColor(.orange)
+                 + Text(rtt).font(mono).fontWeight(.heavy).foregroundColor(.primary)
                  + Text(" secs:").font(mono)
         case .rloc(let addr, let before, let name, let after, let addrIsRLE):
             var t = Text("  RLOC: ").font(mono)
@@ -269,7 +269,7 @@ struct LigView: View {
             // geo coordinates under the RLOC (lisp-lig.py:223): "        geo: <coords>",
             // with the reverse-geocoded location in parens once it resolves.
             var t = Text("        geo: ").font(mono)
-                  + Text(coords).font(mono).foregroundColor(.lispBlue)
+                  + Text(coords).font(mono).foregroundColor(.lispOrange)
             if let place = place {
                 t = t + Text(" (\(place))").font(mono).foregroundColor(.secondary)
             }
