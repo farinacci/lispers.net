@@ -6,11 +6,13 @@ o Release date:
 
 o This release built with Python 2.7.18 on macOS 26.5 and Python 3.12.13 on Ubuntu 24.
 
-- Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC.
+o Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC.
 
 o Fix lig count crash.
 
-o Fix crash in lisp_send_multicast_map_notify() when EID-records are truncated.    
+o Fix crash in lisp_send_multicast_map_notify() when EID-records are truncated.
+
+- Have geo-coordinates show up in database-mapping API RLOCs as well in registered RLOCs.
     
 -------------------------------------------------------------------------------
 
@@ -31,7 +33,7 @@ o Have lig print out geo-coordinates if they exist in the RLOC-set.
 
 o When geo-coordinates appear in lig output, print the location name.    
 
-- Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC.
+o Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC.
 
 -------------------------------------------------------------------------------
 

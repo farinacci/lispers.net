@@ -296,13 +296,17 @@ struct LispRLOCRecord {
         return w.data
     }
 
-    // Geo-Coordinate LCAF (type 5; lisp.py lisp_geo.decode_geo / print_geo). Body is
-    // BBHBBHBBHIHHH: flags, rsvd, uncertainty, lat°, lat-hi, lat-ms, lon°, lon-hi,
-    // lon-ms, altitude, radius, rsvd, trailing-AFI. flags: 0x40 lat is North, 0x20
-    // lon is East, 0x10 altitude present, 0x02 radius is in metres (else *1000).
-    // Returns the lisp-lig print form
+    // Geo LCAF: deprecated type 5 (lisp.py lisp_geo.decode_geo) and RFC 10040
+    // Geo-Location type 17 share the same body BBHBBHBBHIHHH: flags, rsvd,
+    // uncertainty, lat°, lat-hi, lat-ms, lon°, lon-hi, lon-ms, altitude, radius,
+    // rsvd, trailing-AFI. flags: 0x40 lat is North, 0x20 lon is East, 0x10
+    // altitude present, 0x08 M (altitude units: 1=meters, 0=cm), 0x04 R (radius
+    // present), 0x02 K (radius units). For type 5 the legacy rule is "K set =>
+    // value as-is, else *1000"; for type 17 the RFC rule is "K set => km (*1000),
+    // else meters". Returns the lisp-lig print form
     // "<lat>-<min>-<sec>-<N|S>-<lon>-<min>-<sec>-<E|W>[-<alt>][/<radius>]".
-    static func decodeGeo(_ r: inout ByteReader, len: Int) -> String? {
+    static func decodeGeo(_ r: inout ByteReader, len: Int,
+                          type17: Bool = false) -> String? {
         let end = r.offset + len
         guard let flags = r.u8(), let _ = r.u8(), let _ = r.u16(),
               let lat = r.u8(), let latHi = r.u8(), let latMs = r.u16(),
@@ -323,7 +327,12 @@ struct LispRLOCRecord {
         var s = "\(abs(latitude))-\(latTot / 60)-\(latTot % 60)-\(ns)-" +
                 "\(abs(longitude))-\(lonTot / 60)-\(lonTot % 60)-\(ew)"
         if flags & 0x10 != 0 { s += "-\(Int(alt))" }    // altitude present (even if 0)
-        let radius = (flags & 0x02 != 0) ? Int(radiusRaw) : Int(radiusRaw) * 1000
+        let radius: Int
+        if type17 {
+            radius = (flags & 0x02 != 0) ? Int(radiusRaw) * 1000 : Int(radiusRaw)
+        } else {
+            radius = (flags & 0x02 != 0) ? Int(radiusRaw) : Int(radiusRaw) * 1000
+        }
         if radius != 0 { s += "/\(radius)" }
         return s
     }
@@ -363,8 +372,9 @@ struct LispRLOCRecord {
                         if t2 == LISP.lcafJSON, let jsonLen = r.u16(),
                            let jb = r.bytes(Int(jsonLen)) {
                             rec.jsonString = String(data: jb, encoding: .utf8)
-                        } else if t2 == LISP.lcafGeo {
-                            rec.geo = Self.decodeGeo(&r, len: Int(l2))
+                        } else if t2 == LISP.lcafGeo || t2 == LISP.lcafGeoLocation {
+                            rec.geo = Self.decodeGeo(&r, len: Int(l2),
+                                type17: t2 == LISP.lcafGeoLocation)
                         } else if t2 == LISP.lcafRLE {
                             let rend = r.offset + Int(l2)
                             while r.offset + 6 <= rend {
@@ -405,8 +415,9 @@ struct LispRLOCRecord {
                     rec.rle.append(node)
                 }
                 if r.offset < end { r.skip(end - r.offset) }
-            } else if type == LISP.lcafGeo {
-                rec.geo = Self.decodeGeo(&r, len: Int(lcafLen))
+            } else if type == LISP.lcafGeo || type == LISP.lcafGeoLocation {
+                rec.geo = Self.decodeGeo(&r, len: Int(lcafLen),
+                    type17: type == LISP.lcafGeoLocation)
             } else {
                 r.skip(Int(lcafLen))    // unhandled LCAF type
             }

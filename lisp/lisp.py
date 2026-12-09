@@ -469,6 +469,7 @@ LISP_LCAF_RLE_TYPE         = 13
 LISP_LCAF_JSON_TYPE        = 14
 LISP_LCAF_KV_TYPE          = 15
 LISP_LCAF_ENCAP_TYPE       = 16
+LISP_LCAF_GEO_LOCATION_TYPE = 17  # RFC 10040 Geo-Location; supersedes deprecated type 5
 
 #
 # TTL constant definitions.
@@ -5918,13 +5919,15 @@ class lisp_rloc_record(object):
                 lcaf_len -= packet_len - len(packet)
             #endwhile
 
-        elif (lcaf_type == LISP_LCAF_GEO_COORD_TYPE):
+        elif (lcaf_type in [LISP_LCAF_GEO_COORD_TYPE,
+            LISP_LCAF_GEO_LOCATION_TYPE]):
 
             #
-            # Process Geo-Coordinate LCAF.
+            # Process Geo-Coordinate (deprecated type 5) or Geo-Location (RFC
+            # 10040 type 17) LCAF. All node types accept both.
             #
             geo = lisp_geo("")
-            packet = geo.decode_geo(packet, lcaf_len, rsvd2)
+            packet = geo.decode_geo(packet, lcaf_len, rsvd2, lcaf_type)
             if (packet == None): return(None)
             self.geo = geo
 
@@ -12593,7 +12596,8 @@ class lisp_address(object):
         if (lcaf_type == LISP_LCAF_INSTANCE_ID_TYPE): length += 4
         if (lcaf_type == LISP_LCAF_ASN_TYPE): length += 4
         if (lcaf_type == LISP_LCAF_APP_DATA_TYPE): length += 8
-        if (lcaf_type == LISP_LCAF_GEO_COORD_TYPE): length += 12
+        if (lcaf_type in [LISP_LCAF_GEO_COORD_TYPE,
+            LISP_LCAF_GEO_LOCATION_TYPE]): length += 12
         if (lcaf_type == LISP_LCAF_OPAQUE_TYPE): length += 0
         if (lcaf_type == LISP_LCAF_NAT_TYPE): length += 4
         if (lcaf_type == LISP_LCAF_NONCE_LOC_TYPE): length += 4
@@ -12702,7 +12706,8 @@ class lisp_address(object):
             rsvd1, flags, lcaf_type, rsvd2, lcaf_len = \
                 struct.unpack(packet_format, packet[:format_size])
 
-            if (lcaf_type != LISP_LCAF_GEO_COORD_TYPE): return(None)
+            if (lcaf_type not in [LISP_LCAF_GEO_COORD_TYPE,
+                LISP_LCAF_GEO_LOCATION_TYPE]): return(None)
 
             lcaf_len = socket.ntohs(lcaf_len)
             packet = packet[format_size::]
@@ -12711,7 +12716,7 @@ class lisp_address(object):
             geo = lisp_geo("")
             self.afi = LISP_AFI_GEO_COORD
             self.address = geo
-            packet = geo.decode_geo(packet, lcaf_len, rsvd2)
+            packet = geo.decode_geo(packet, lcaf_len, rsvd2, lcaf_type)
             self.mask_len = self.host_mask_len()
             return(packet)
         #endif
@@ -12834,7 +12839,8 @@ class lisp_address(object):
         elif (lcaf_type == LISP_LCAF_MCAST_INFO_TYPE):
             packet, group = self.lcaf_decode_sg(packet)
             return([packet, group])
-        elif (lcaf_type == LISP_LCAF_GEO_COORD_TYPE):
+        elif (lcaf_type in [LISP_LCAF_GEO_COORD_TYPE,
+            LISP_LCAF_GEO_LOCATION_TYPE]):
             packet_format = "BBBBH"
             format_size = struct.calcsize(packet_format)
             if (len(packet) < format_size): return(None)
@@ -12842,7 +12848,8 @@ class lisp_address(object):
             rsvd1, flags, lcaf_type, rsvd2, lcaf_len = \
                 struct.unpack(packet_format, packet[:format_size])
 
-            if (lcaf_type != LISP_LCAF_GEO_COORD_TYPE): return(None)
+            if (lcaf_type not in [LISP_LCAF_GEO_COORD_TYPE,
+                LISP_LCAF_GEO_LOCATION_TYPE]): return(None)
 
             lcaf_len = socket.ntohs(lcaf_len)
             packet = packet[format_size::]
@@ -12852,7 +12859,7 @@ class lisp_address(object):
             self.instance_id = 0
             self.afi = LISP_AFI_GEO_COORD
             self.address = geo
-            packet = geo.decode_geo(packet, lcaf_len, rsvd2)
+            packet = geo.decode_geo(packet, lcaf_len, rsvd2, lcaf_type)
             self.mask_len = self.host_mask_len()
         #endif
         return([packet, None])
@@ -13104,6 +13111,15 @@ class lisp_geo(object):
     #enddef
 
     def encode_geo(self):
+        #
+        # Emit the RFC 10040 Geo-Location LCAF (type 17). The deprecated type 5
+        # encoding is no longer sent. The field layout is identical to type 5;
+        # the differences are the type byte and the flag bits below.
+        #
+        # Flags byte (RFC 10040): U(0x80) N(0x40,lat north) E(0x20,lon east)
+        # A(0x10,altitude present) M(0x08,altitude units: 1=meters,0=cm)
+        # R(0x04,radius present) K(0x02,radius units: 1=km,0=meters).
+        #
         lcaf_afi = socket.htons(LISP_AFI_LCAF)
         geo_len = socket.htons(20 + 2)
         flags = 0
@@ -13119,12 +13135,12 @@ class lisp_geo(object):
         alt = 0
         if (self.no_geo_altitude() == False):
             alt = socket.htonl(self.altitude)
-            flags |= 0x10
+            flags |= 0x10 | 0x08     # A=present, M=1 (altitude in meters)
         #endif
         radius = socket.htons(self.radius)
-        if (radius != 0): flags |= 0x06
+        if (radius != 0): flags |= 0x04   # R=present, K=0 (radius in meters)
 
-        pkt = struct.pack("HBBBBH", lcaf_afi, 0, 0, LISP_LCAF_GEO_COORD_TYPE,
+        pkt = struct.pack("HBBBBH", lcaf_afi, 0, 0, LISP_LCAF_GEO_LOCATION_TYPE,
             0, geo_len)
         pkt += struct.pack("BBHBBHBBHIHHH", flags, 0, 0, lat, lat_ms >> 16,
             socket.htons(lat_ms & 0x0ffff), lon, lon_ms >> 16,
@@ -13133,7 +13149,8 @@ class lisp_geo(object):
         return(pkt)
     #enddef
 
-    def decode_geo(self, packet, lcaf_len, radius_hi):
+    def decode_geo(self, packet, lcaf_len, radius_hi,
+        lcaf_type=LISP_LCAF_GEO_COORD_TYPE):
         packet_format = "BBHBBHBBHIHHH"
         format_size = struct.calcsize(packet_format)
         if (lcaf_len < format_size): return(None)
@@ -13162,7 +13179,18 @@ class lisp_geo(object):
 
         self.altitude = socket.ntohl(alt) if (flags & 0x10) else -1
         radius = socket.ntohs(radius)
-        self.radius = radius if (flags & 0x02) else radius * 1000
+        if (lcaf_type == LISP_LCAF_GEO_LOCATION_TYPE):
+            #
+            # RFC 10040 type 17: K-bit (0x02) set means radius is in km, clear
+            # means meters. We emit meters (K=0), stored directly.
+            #
+            self.radius = radius * 1000 if (flags & 0x02) else radius
+        else:
+            #
+            # Deprecated type 5 legacy semantics (0x02 set means value as-is).
+            #
+            self.radius = radius if (flags & 0x02) else radius * 1000
+        #endif
 
         self.geo_name = None
         packet = packet[format_size::]
