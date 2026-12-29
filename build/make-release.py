@@ -19,9 +19,7 @@
 # make-release.py
 #
 # This python script will do a release of the lispers.net LISP code. The build
-# defaults to creating pyo files with Python version 2.7.x. If env variable
-# in calling shell has LISPERS.NET_PYTHON3 defined, then Python version 3.x.x
-# will be used to create pyc files are used.
+# uses python3 (python version (3.12.13).
 # 
 # -----------------------------------------------------------------------------
 from __future__ import print_function
@@ -38,26 +36,11 @@ except:
 
 #-----------------------------------------------------------------------------
 
-use_python3 = (os.getenv("LISPERS.NET_PYTHON3") != None)
-print("This build is using python{}".format("3.x" if use_python3 else "2.7"))
-
-#
-# Decide which version of python to build with. "python3" command call must
-# point to Python version 3.x.
-#
-if (use_python3):
-    PY = "py3"
-    PYTHON = "python3"
-    PYVER = getoutput("python3 --version")
-    PYFLAKES = "python3 -m pyflakes"
-    obfuscate_on = False
-else:
-    PY = "py2"
-    PYTHON = "python2"
-    PYVER = getoutput("python2 --version")
-    PYFLAKES = "pyflakes"
-    obfuscate_on = True
-#endif
+PYVER = getoutput("python3 --version")
+print("This build is using {}".format(PYVER))
+PYTHON = "python3"
+PYFLAKES = "pyflakes3"
+obfuscate_on = False
 
 #
 # To make tarball smaller default to not including the go binary lisp-xtr.
@@ -152,13 +135,13 @@ else:
     version = input("Enter version number (in format x.y): ")
 #endif
 
-dir = "releases/release-{}-{}".format(PY, version)
+dir = "releases/release-{}".format(version)
 status = os.system("mkdir " + dir)
 if (status != 0):
     print("Could not create directory {}".format(dir))
     exit(1)
 #endif
-os.system("rm latest-{}; ln -sf {} latest-{}".format(PY, dir, PY)) 
+os.system("rm latest; ln -sf {} latest".format(dir)) 
 
 print("Copying files from ../lisp to " + dir + " build directory ...", end=" ")
 command = '''
@@ -300,7 +283,7 @@ os.system('cp ../docs/how-to-install*.txt ./{}/.'.format(dir))
 # Now tar and gzip files for release. COPYFILE is so MacOs does not put in
 # ._<foo> files.
 #
-tar_file = "lispers.net" + "-release-{}-".format(PY) + version + ".tgz"
+tar_file = "lispers.net-release-{}.tgz".format(version)
 print("Build tgz file {} ... ".format(tar_file), end=" ")
 files = "*.pyo " if pycache == None else "*.pyc "
 files += "*.txt lisp.config.example lisp-config-commands.txt " + \
