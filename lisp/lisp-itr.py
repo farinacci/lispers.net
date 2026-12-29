@@ -1184,18 +1184,21 @@ def lisp_itr_pcap_thread(device, pfilter, pcap_lock):
 
     if (lisp.lisp_is_python2()):
         import pcappy
-        pcap_lock.acquire()
-        pcap = pcappy.open_live(device, 9000, 0, 100)
-        pcap_lock.release()
+        with pcap_lock:
+            pcap = pcappy.open_live(device, lisp.LISP_PCAP_SNAPLEN, 0,
+                lisp.LISP_PCAP_TIMEOUT)
+        #endwith
         pcap.filter = pfilter
         pcap.loop(-1, lisp_itr_pcap_process_packet, device)
     #endif
     if (lisp.lisp_is_python3()):
         import pcapy
-        pcap_lock.acquire()
-        pcap = pcapy.open_live(device, 9000, 0, 100)
-        pcap_lock.release()
+        with pcap_lock:
+            pcap = pcapy.open_live(device, lisp.LISP_PCAP_SNAPLEN, 0,
+                lisp.LISP_PCAP_TIMEOUT)
+        #endwith
         pcap.setfilter(pfilter)
+        last_error = None
         while(True):
             #
             # pcapy-ng (python3) can return (None, None) on a read timeout where
@@ -1206,7 +1209,9 @@ def lisp_itr_pcap_thread(device, pfilter, pcap_lock):
             #
             try:
                 header, packet = pcap.next()
-            except:
+                last_error = None
+            except Exception as e:
+                last_error = lisp.lisp_pcap_read_error(device, e, last_error)
                 continue
             #endtry
             if (packet == None or len(packet) == 0): continue

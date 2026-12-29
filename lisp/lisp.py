@@ -411,6 +411,19 @@ LISP_VXLAN_GPE_PORT  = 4790
 LISP_TRACE_PORT      = 2434
 
 #
+# Arguments passed to pcap open_live() by the ITR, ETR, and RTR.
+#
+# The timeout is NOT how long a read waits for a packet. On Linux, it is how
+# long the kernel can hold a partially filled buffer before delivering it. So
+# at low packet rates, it is latency added to every packet captured. Do not use
+# 0, it means there is no timeout and packets can be held until a buffer fills.
+#
+# The snaplen allows for a 9000 byte packet plus encapsulation headers.
+#
+LISP_PCAP_SNAPLEN = 9216
+LISP_PCAP_TIMEOUT = 1     # In units of milliseconds
+
+#
 # Packet type definitions.
 #
 LISP_MAP_REQUEST    = 1
@@ -640,6 +653,23 @@ def lisp_record_thread_traceback(args):
     #endtry
     fd.close()
     return
+#enddef
+
+#
+# lisp_pcap_read_error
+#
+# Called when a pcap read throws an exception. A read timeout does not throw, so
+# this is a real capture error, like the interface went down. Log the error only
+# when it is different than the last one, and pause so a permanent error does
+# not consume the CPU. Return error string for caller to pass in next time.
+#
+def lisp_pcap_read_error(device, error, last_error):
+    error = str(error)
+    if (error != last_error):
+        fprint("pcap read error on device {}: {}".format(device, error))
+    #endif
+    time.sleep(.1)
+    return(error)
 #enddef
 
 #

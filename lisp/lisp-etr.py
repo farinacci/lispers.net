@@ -1599,14 +1599,17 @@ def lisp_etr_process():
     #
     if (lisp.lisp_is_python2()):
         import pcappy
-        pcap = pcappy.open_live(device, 1600, 0, 100)
+        pcap = pcappy.open_live(device, lisp.LISP_PCAP_SNAPLEN, 0,
+            lisp.LISP_PCAP_TIMEOUT)
         pcap.filter = pfilter
         pcap.loop(-1, lisp_etr_data_plane, [device, lisp_raw_socket])
     #endif
     if (lisp.lisp_is_python3()):
         import pcapy
-        pcap = pcapy.open_live(device, 1600, 0, 100)
+        pcap = pcapy.open_live(device, lisp.LISP_PCAP_SNAPLEN, 0,
+            lisp.LISP_PCAP_TIMEOUT)
         pcap.setfilter(pfilter)
+        last_error = None
         while(True):
             #
             # pcapy-ng (python3) can return (None, None) on a read timeout where
@@ -1617,7 +1620,9 @@ def lisp_etr_process():
             #
             try:
                 header, packet = pcap.next()
-            except:
+                last_error = None
+            except Exception as e:
+                last_error = lisp.lisp_pcap_read_error(device, e, last_error)
                 continue
             #endtry
             if (packet == None or len(packet) == 0): continue
