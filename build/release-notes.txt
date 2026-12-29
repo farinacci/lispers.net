@@ -1,4 +1,19 @@
 
+                  lispers.net Linux Release Version 0.647
+                  ---------------------------------------
+
+o Release date: Tue Dec 29 13:06:54 PST 2026
+
+o This release built with Python 2.7.18 on macOS 26.5 and Python 3.12.13 on Ubuntu 24.
+  This will be the last python2 build.
+
+o Tune pcap.open_live() to reduce kernel packet delivery latency to the LISP subsystem
+  in the ITR, ETR, and RTR network elements. This problem does not exist in the iOS
+  implementation. Results look real good from iPhone to python xTR via RTRs as well as
+  LHR -> MIL direct using decentrailized-NAT.
+
+-------------------------------------------------------------------------------
+
                   lispers.net Linux Release Version 0.646
                   ---------------------------------------
 
@@ -31,11 +46,12 @@ o Make the LISP xTR app run in a iPhone Duo format. The tab displays will be on 
 
 o Make lig work with IIDs that are not IID 0.
 
-o Have host file creation accept brackets to allow specifing an EID.
+o Have host file creation accept brackets to allow specifing an IID.
 
 o Have lig print out geo-coordinates if they exist in the RLOC-set.
 
-o When geo-coordinates appear in lig output, print the place name in orange.l
+o When geo-coordinates appear in lig output, print in orange and include the place
+  name in parens.
 
 o Have geo-coordinate encoding match the latest LISP Geo-Coordinates RFC 10040
   for the iOS implementation. Support liberal receive of either GEO LCAF but
