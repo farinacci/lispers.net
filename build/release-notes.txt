@@ -2,15 +2,22 @@
                   lispers.net Linux Release Version 0.648
                   ---------------------------------------
 
-o Release date:
+o Release date: Wed Dec 30 14:40:05 PST 2026
 
 o This release built with Python 3.12.13 on MacOS (not Ubuntu 24 in docker like previously).
+
+o There are no logic changes in this build. This build is simply tagging the new release
+  build process.
 
 o Change build/make-release.py to build only python3 images. Put releases in symlink "latest"
   which is a rename of latest-py3. Keep latest-py2 for historical reasons.  Make tarball
   image  name lispers.net-release-<release-number>.tgz.
 
-o Change commit-release to not accept py2 and py3. We just do py3 from now on    
+o Change commit-release to not accept py2 and py3. We just do py3 from now on.
+
+o Removed py2 releases 0.600-0.639. Keep python2 releases 0.640-0.647.
+
+o Removed py3 releases 0.612-0.639. Keep python3 releases 0.640-0.647.
 
 -------------------------------------------------------------------------------
 
